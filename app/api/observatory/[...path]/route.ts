@@ -9,7 +9,7 @@ async function proxy(request:NextRequest,context:{params:Promise<{path:string[]}
   const {path}=await context.params
   if(path.some(p=>p==='.'||p==='..'||p.includes('/')||p.includes('\\')))return Response.json({error:'Invalid path.'},{status:400,headers:safeHeaders})
   const operation=path.join('/'),permitted=['state','pipeline','records','observatory','action']
-  if(!permitted.includes(operation)&&!operation.startsWith('legacy/'))return Response.json({error:'Not found.'},{status:404,headers:safeHeaders})
+  if(!permitted.includes(operation))return Response.json({error:'Not found.'},{status:404,headers:safeHeaders})
   if(request.method!=='GET'&&request.method!=='HEAD') {
     const origin=request.headers.get('origin'),site=process.env.OBSERVATORY_SITE_ORIGIN??'https://www.maxma.me'
     if(origin!==site||request.headers.get('sec-fetch-site')==='cross-site')return Response.json({error:'Same-origin request required.'},{status:403,headers:safeHeaders})

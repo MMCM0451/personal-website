@@ -1,40 +1,57 @@
 import 'server-only'
-import type { NextAuthOptions } from 'next-auth'
-import GitHubProvider from 'next-auth/providers/github'
-import { getServerSession } from 'next-auth'
+import { cookies } from 'next/headers'
+import { getServerSession, type NextAuthOptions } from 'next-auth'
+import GoogleProvider from 'next-auth/providers/google'
+import { googleOwnerSubject, sessionOwnerSubject } from './owner-identity'
+
+const production = process.env.NODE_ENV === 'production'
+export const visitorCookie = production ? '__Host-observatory-visitor' : 'observatory-visitor'
 
 export function authenticationReady() {
-  return ['OBSERVATORY_OWNER_GITHUB_ID','OBSERVATORY_GITHUB_CLIENT_ID','OBSERVATORY_GITHUB_CLIENT_SECRET','NEXTAUTH_SECRET'].every(key=>Boolean(process.env[key]))
+  return ['OBSERVATORY_OWNER_EMAIL', 'OBSERVATORY_GOOGLE_CLIENT_ID',
+    'OBSERVATORY_GOOGLE_CLIENT_SECRET', 'NEXTAUTH_SECRET'].every(key => Boolean(process.env[key]?.trim()))
 }
+
 export const authOptions: NextAuthOptions = {
   secret: process.env.NEXTAUTH_SECRET,
-  providers: [GitHubProvider({clientId:process.env.OBSERVATORY_GITHUB_CLIENT_ID??'',clientSecret:process.env.OBSERVATORY_GITHUB_CLIENT_SECRET??'',authorization:{params:{scope:'read:user user:email'}}})],
-  session: {strategy:'jwt',maxAge:8*60*60},
+  providers: [GoogleProvider({
+    clientId: process.env.OBSERVATORY_GOOGLE_CLIENT_ID ?? '',
+    clientSecret: process.env.OBSERVATORY_GOOGLE_CLIENT_SECRET ?? '',
+    authorization: { params: { scope: 'openid email', prompt: 'select_account' } },
+  })],
+  session: { strategy: 'jwt', maxAge: 8 * 60 * 60 },
   cookies: {
-    sessionToken:{name:process.env.NODE_ENV==='production'?'__Host-observatory-session':'observatory-session',options:{httpOnly:true,sameSite:'lax',path:'/',secure:process.env.NODE_ENV==='production'}},
+    sessionToken: {
+      name: production ? '__Host-observatory-session' : 'observatory-session',
+      options: { httpOnly: true, sameSite: 'lax', path: '/', secure: production },
+    },
   },
   callbacks: {
-    async signIn({account}) {
-      return authenticationReady()&&account?.provider==='github'&&account.providerAccountId===process.env.OBSERVATORY_OWNER_GITHUB_ID
+    async signIn({ account, profile }) {
+      return authenticationReady() && Boolean(googleOwnerSubject(account, profile))
     },
-    async jwt({token,account}) {
-      if(account)token.observatoryOwner=account.provider==='github'&&account.providerAccountId===process.env.OBSERVATORY_OWNER_GITHUB_ID?account.providerAccountId:null
+    async jwt({ token, account, profile }) {
+      if (account) token.googleOwnerSubject = googleOwnerSubject(account, profile)
       return token
     },
-    async session({session,token}) {
-      if(token.observatoryOwner!==process.env.OBSERVATORY_OWNER_GITHUB_ID)return {...session,user:undefined}
-      return {...session,ownerId:String(token.observatoryOwner)}
-    },
-    async redirect({url,baseUrl}) {
-      if(url.startsWith('/')&&!url.startsWith('//'))return baseUrl+url
-      try { if(new URL(url).origin===new URL(baseUrl).origin)return url } catch {}
-      return baseUrl+'/observatory'
+    async session({ session, token }) {
+      const ownerSubject = sessionOwnerSubject(token)
+      return ownerSubject ? { ...session, ownerSubject } : { ...session, user: undefined }
     },
   },
-  pages:{error:'/observatory'},
+  pages: { error: '/observatory' },
 }
+
+export async function signedInOwner() {
+  if (!authenticationReady()) return null
+  const session = await getServerSession(authOptions) as { ownerSubject?: string } | null
+  return session?.ownerSubject ? session : null
+}
+
+export async function inVisitorView() {
+  return (await cookies()).get(visitorCookie)?.value === '1'
+}
+
 export async function ownerSession() {
-  if(!authenticationReady())return null
-  const session=await getServerSession(authOptions) as ({ownerId?:string;user?:{name?:string|null}}|null)
-  return session?.ownerId===process.env.OBSERVATORY_OWNER_GITHUB_ID?session:null
+  return await inVisitorView() ? null : signedInOwner()
 }

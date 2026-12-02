@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
 const origin=process.env.OBSERVATORY_TEST_URL??'http://127.0.0.1:3000'
-for(const path of ['/observatory','/observatory/ai','/observatory/ventures','/observatory/timeline','/observatory/sources']){
+for(const path of ['/observatory','/observatory/ai','/observatory/ventures','/observatory/timeline','/observatory/sources','/observatory/library']){
  const response=await fetch(origin+path,{redirect:'manual'})
  assert.equal(response.status,200,path)
  assert.match(response.headers.get('cache-control')??'',/private.*no-store/,path)
  assert.match(await response.text(),/Sign in to open your private workspace/,path)
 }
-for(const path of ['/observatory/legacy','/api/observatory/state','/api/observatory/pipeline','/api/observatory/records','/api/observatory/observatory','/api/observatory/legacy/api/export','/api/observatory/legacy/api/pipeline/export','/api/observatory/legacy/api/migration/object?key=fixture','/api/observatory/legacy/assets/app.js']){
+const oldLibrary=await fetch(origin+'/observatory/legacy',{redirect:'manual'})
+assert.equal(oldLibrary.status,307)
+assert.equal(new URL(oldLibrary.headers.get('location'),origin).pathname,'/observatory/library')
+for(const path of ['/api/observatory/library-document','/api/observatory/state','/api/observatory/pipeline','/api/observatory/records','/api/observatory/observatory','/api/observatory/legacy/api/export','/api/observatory/legacy/api/pipeline/export','/api/observatory/legacy/api/migration/object?key=fixture','/api/observatory/legacy/assets/app.js']){
  for(const headers of [{},{'oai-authenticated-user-id':'forged-owner','oai-sites-authorization':'Bearer forged'},{cookie:'__Host-observatory-session=forged'}]){
   const response=await fetch(origin+path,{headers,redirect:'manual'});assert.equal(response.status,401,path);assert.match(response.headers.get('cache-control')??'',/private.*no-store/);assert.match(await response.text(),/Owner sign-in required\./)
  }

@@ -2,7 +2,8 @@ import 'server-only'
 import { SignJWT } from 'jose'
 
 export async function backendFetch(path:string,init:RequestInit={}) {
-  const configured=process.env.OBSERVATORY_API_URL,secret=process.env.OBSERVATORY_SERVICE_SECRET,owner=process.env.OBSERVATORY_OWNER_GITHUB_ID
+  // The stored backend subject identifies the existing research ledger, independently of web login.
+  const configured=process.env.OBSERVATORY_API_URL,secret=process.env.OBSERVATORY_SERVICE_SECRET,owner=process.env.OBSERVATORY_BACKEND_SUBJECT
   if(!configured||!secret||secret.length<32||!owner)throw new Error('Observatory storage is not configured.')
   const base=new URL(configured)
   if(base.protocol!=='https:'&&!(process.env.NODE_ENV==='development'&&['127.0.0.1','localhost'].includes(base.hostname)))throw new Error('The backend requires HTTPS.')

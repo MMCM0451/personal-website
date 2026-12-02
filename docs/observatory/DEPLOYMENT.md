@@ -6,18 +6,21 @@ The private Observatory uses dynamic Next.js pages and a same-origin server prox
 
 - `NEXTAUTH_URL`: exact HTTPS deployment origin. Use the canonical `https://www.maxma.me` in production.
 - `NEXTAUTH_SECRET`: independent session encryption secret, generated and bound by the owner.
-- `OBSERVATORY_GITHUB_CLIENT_ID`, `OBSERVATORY_GITHUB_CLIENT_SECRET`: GitHub OAuth application credentials. Allow only exact controlled callback URLs, without wildcard matching.
-- `OBSERVATORY_OWNER_GITHUB_ID`: immutable numeric GitHub account ID. A matching display name or username is insufficient.
+- Set `OBSERVATORY_GOOGLE_CLIENT_ID` and `OBSERVATORY_GOOGLE_CLIENT_SECRET` from the site's Google web client. Its production redirect URI is `https://www.maxma.me/api/auth/callback/google`.
+- Set `OBSERVATORY_OWNER_EMAIL` to the single permitted Google address in the server environment.
+- Set `OBSERVATORY_BACKEND_SUBJECT` to the existing research ledger's owner ID. This is a service-to-service identifier.
 - `OBSERVATORY_SITE_ORIGIN`: exact origin allowed to submit browser mutations.
 - `OBSERVATORY_API_URL`, `OBSERVATORY_SERVICE_SECRET`: HTTPS backend origin and server-only signing secret. Never use a `NEXT_PUBLIC_` prefix.
 
 Use separate backend databases, object buckets and service/session secrets for staging and production. Branch-scoped preview variables must reference staging. Preserve Vercel preview authentication; research additionally requires the owner session. Do not run migrations from a Vercel build.
 
-GitHub sign-in requests profile/email only. The server checks the provider's immutable account ID. Sessions use secure, host-only, HttpOnly, SameSite=Lax cookies; browser mutations require the exact origin. The proxy forwards no browser credentials or caller-supplied Sites identity headers. Backend credentials expire after two minutes and have a fixed audience.
+Google sign-in requests `openid email`. The server requires Google's verified email claim to match the owner and checks the Google account subject before issuing an owner session. Sessions use secure, host-only, HttpOnly, SameSite=Lax cookies. Browser mutations require the exact origin. The proxy forwards a two-minute service credential with a fixed audience.
+
+The signed-in owner can select **View public site** and browse as a visitor. During preview the server serves the public Observatory entry and denies private API requests. Open Observatory and select **Return to private workspace** to resume the owner session. The research library lives at `/observatory/library`. Previous library bookmarks redirect there.
 
 ## Validation
 
-Run `npm run typecheck`, `npm run build`, `npm run test:rift` and `npm run verify:rift-data`. With the production server running, run `node scripts/verify-observatory-privacy.mjs`; set `OBSERVATORY_TEST_URL` for a deployed host. This verifies anonymous access and forged identities. Actual GitHub owner sign-in, logout, cross-account denial and authenticated mutations require separate live verification.
+Run `npm run typecheck`, `npm run build`, `node --import tsx --test tests/observatory/owner-identity.test.ts`, `npm run test:rift` and `npm run verify:rift-data`. With the production server running, run `node scripts/verify-observatory-privacy.mjs`. Set `OBSERVATORY_TEST_URL` for a deployed host. The owner HTTP fixture accepts `ownerEmail` in its configuration or `OBSERVATORY_OWNER_EMAIL` in its environment. Verify the account chooser, consent, visitor preview and logout in a browser.
 
 The backend repository owns complete migration, reconciliation, encrypted backup and restoration tooling. Native rows, original IDs/hashes, immutable snapshots, reviews, source policies/cursors, briefs and every raw object must reconcile. Active lease credentials are reset, rather than copied. A static SQLite analysis download is insufficient.
 

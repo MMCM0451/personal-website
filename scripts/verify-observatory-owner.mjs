@@ -10,9 +10,13 @@ process.on('uncaughtException',error=>{const causeCode=error.cause?.code;console
 const config=JSON.parse(readFileSync(0,'utf8')),origin=new URL(config.origin)
 assert.equal(origin.protocol,'https:');assert.equal(origin.pathname,'/')
 assert.ok(origin.hostname==='www.maxma.me'||origin.hostname.endsWith('-mingchuanlife-6670s-projects.vercel.app'))
-const owner=await encode({secret:config.secret,token:{sub:config.ownerId,observatoryOwner:config.ownerId,name:'Owner verification fixture'},maxAge:300})
-const other=await encode({secret:config.secret,token:{sub:'synthetic-other-owner',observatoryOwner:'synthetic-other-owner'},maxAge:300})
-const expired=await encode({secret:config.secret,token:{sub:config.ownerId,observatoryOwner:config.ownerId},maxAge:-60})
+const email=config.ownerEmail??process.env.OBSERVATORY_OWNER_EMAIL
+assert.ok(email,'Supply the verified owner email for the signed fixture.')
+const ownerClaims={googleOwnerSubject:'google-owner-fixture',email}
+const owner=await encode({secret:config.secret,token:ownerClaims,maxAge:300})
+const other=await encode({secret:config.secret,token:{...ownerClaims,email:'other@example.invalid'},maxAge:300})
+const legacy=await encode({secret:config.secret,token:{observatoryOwner:'old-subject',email},maxAge:300})
+const expired=await encode({secret:config.secret,token:ownerClaims,maxAge:-60})
 const cookie=token=>'__Host-observatory-session='+token
 const checks=[]
 async function request(path,{method='GET',headers={},body}={}){
@@ -29,15 +33,30 @@ function check(name,response,status,privateCache=true){phase=name;assert.equal(r
 const html=await request('/observatory',{headers:{Cookie:cookie(owner)}});check('owner private page',html,200);assert.match(html.text,/PRIVATE RESEARCH WORKSPACE/);assert.match(html.text,/Read-only migration checkpoint/)
 const state=await request('/api/observatory/state',{headers:{Cookie:cookie(owner)}});check('owner state',state,200);const research=JSON.parse(state.text);assert.ok(research.companies.length>0);assert.ok(research.fundingEvents.length>0)
 const ai=await request('/api/observatory/observatory?topic=ai',{headers:{Cookie:cookie(owner)}});check('owner AI intake',ai,200);const view=JSON.parse(ai.text);assert.equal(view.readOnly,true);assert.ok(view.intake.length>0);assert.ok(view.intake.every(document=>document.source_id.startsWith('ai-')))
-for(const [name,token]of [['other signed account',other],['expired session',expired],['forged session','forged']])check(name,await request('/api/observatory/state',{headers:{Cookie:cookie(token)}}),401)
-for(const path of ['/observatory/legacy','/api/observatory/legacy/assets/app.js']){check('owner '+path,await request(path,{headers:{Cookie:cookie(owner)}}),200);check('anonymous '+path,await request(path),401)}
+for(const [name,token]of [['other signed account',other],['previous provider session',legacy],['expired session',expired],['forged session','forged']])check(name,await request('/api/observatory/state',{headers:{Cookie:cookie(token)}}),401)
+const library=await request('/observatory/library',{headers:{Cookie:cookie(owner)}})
+check('owner research library',library,200)
+assert.match(library.text,/Library collections/)
+for(const path of ['/api/observatory/legacy/assets/app.js','/api/observatory/legacy/api/export'])check('retired '+path,await request(path,{headers:{Cookie:cookie(owner)}}),404)
+const preview=await request('/api/observatory/visitor-view',{method:'POST',headers:{Cookie:cookie(owner),Origin:origin.origin,'Content-Type':'application/x-www-form-urlencoded'},body:'mode=enter'})
+check('enter visitor preview',preview,303)
+const previewCookie=preview.headers.getSetCookie().find(v=>v.startsWith('__Host-observatory-visitor=1;'))
+assert.ok(previewCookie)
+const previewSession=cookie(owner)+'; '+previewCookie.split(';')[0]
+check('visitor preview denies private data',await request('/api/observatory/state',{headers:{Cookie:previewSession}}),401)
+const gate=await request('/observatory/library',{headers:{Cookie:previewSession}})
+assert.match(gate.text,/Return to private workspace/)
+assert.doesNotMatch(gate.text,/PRIVATE RESEARCH WORKSPACE/)
+const leave=await request('/api/observatory/visitor-view',{method:'POST',headers:{Cookie:previewSession,Origin:origin.origin,'Content-Type':'application/x-www-form-urlencoded'},body:'mode=leave'})
+check('leave visitor preview',leave,303)
+assert.match(leave.headers.get('set-cookie'),/Max-Age=0/i)
 const data=JSON.stringify({action:'save_read_state',args:{eventId:'synthetic-fixture-never-written',read:true}})
 check('authenticated cross-origin POST',await request('/api/observatory/action',{method:'POST',headers:{Cookie:cookie(owner),Origin:'https://untrusted.example','Content-Type':'application/json'},body:data}),403)
 check('read-only authenticated mutation',await request('/api/observatory/action',{method:'POST',headers:{Cookie:cookie(owner),Origin:origin.origin,'Content-Type':'application/json'},body:data}),409)
-phase='GitHub authorization redirect'
+phase='Google authorization redirect'
 const csrf=await request('/api/auth/csrf'),csrfBody=JSON.parse(csrf.text),csrfCookies=csrf.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ')
 assert.ok(csrfBody.csrfToken&&csrfCookies)
-const redirect=await request('/api/auth/signin/github',{method:'POST',headers:{Cookie:csrfCookies,Origin:origin.origin,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrfToken:csrfBody.csrfToken,callbackUrl:origin.origin+'/observatory'}).toString()})
-assert.equal(redirect.status,302);const authorization=new URL(redirect.headers.get('location'));assert.equal(authorization.hostname,'github.com');assert.equal(authorization.searchParams.get('redirect_uri'),origin.origin+'/api/auth/callback/github');assert.deepEqual(new Set(authorization.searchParams.get('scope').split(/[ ,]+/)),new Set(['read:user','user:email']));assert.ok(authorization.searchParams.get('state'));checks.push({name:'GitHub authorization redirect, state and scopes',status:302,passed:true})
-const receipt={completedAt:new Date().toISOString(),origin:origin.origin,checks,companies:research.companies.length,fundingEvents:research.fundingEvents.length,aiIntakeVisible:view.intake.length,readOnly:true,browserOAuthCompleted:false,note:'Signed fixture sessions test the deployed server; GitHub browser consent and logout remain a separate check.'}
+const redirect=await request('/api/auth/signin/google',{method:'POST',headers:{Cookie:csrfCookies,Origin:origin.origin,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrfToken:csrfBody.csrfToken,callbackUrl:origin.origin+'/observatory'}).toString()})
+assert.equal(redirect.status,302);const authorization=new URL(redirect.headers.get('location'));assert.equal(authorization.hostname,'accounts.google.com');assert.equal(authorization.searchParams.get('redirect_uri'),origin.origin+'/api/auth/callback/google');assert.deepEqual(new Set(authorization.searchParams.get('scope').split(/[ ,]+/)),new Set(['openid','email']));assert.ok(authorization.searchParams.get('state'));assert.ok(authorization.searchParams.get('code_challenge'));checks.push({name:'Google authorization redirect, PKCE, state and scopes',status:302,passed:true})
+const receipt={completedAt:new Date().toISOString(),origin:origin.origin,checks,companies:research.companies.length,fundingEvents:research.fundingEvents.length,aiIntakeVisible:view.intake.length,readOnly:true,browserOAuthCompleted:false,note:'Signed test sessions exercise the server. Browser consent is checked separately.'}
 await writeFile(config.receipt,JSON.stringify(receipt,null,2));console.log(JSON.stringify({passed:true,checks:checks.length,receipt:config.receipt,browserOAuthCompleted:false}))
