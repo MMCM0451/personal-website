@@ -30,9 +30,9 @@ async function request(path,{method='GET',headers={},body}={}){
  return {status,headers:responseHeaders,text:remaining}
 }
 function check(name,response,status,privateCache=true){phase=name;assert.equal(response.status,status,name);if(privateCache)assert.match(response.headers.get('cache-control')??'',/private.*no-store/,name);checks.push({name,status,passed:true})}
-const html=await request('/observatory',{headers:{Cookie:cookie(owner)}});check('owner private page',html,200);assert.match(html.text,/PRIVATE RESEARCH WORKSPACE/);assert.match(html.text,/Read-only migration checkpoint/)
+const html=await request('/observatory',{headers:{Cookie:cookie(owner)}});check('owner private page',html,200);assert.match(html.text,/PRIVATE RESEARCH WORKSPACE/)
 const state=await request('/api/observatory/state',{headers:{Cookie:cookie(owner)}});check('owner state',state,200);const research=JSON.parse(state.text);assert.ok(research.companies.length>0);assert.ok(research.fundingEvents.length>0)
-const ai=await request('/api/observatory/observatory?topic=ai',{headers:{Cookie:cookie(owner)}});check('owner AI intake',ai,200);const view=JSON.parse(ai.text);assert.equal(view.readOnly,true);assert.ok(view.intake.length>0);assert.ok(view.intake.every(document=>document.source_id.startsWith('ai-')))
+const ai=await request('/api/observatory/observatory?topic=ai',{headers:{Cookie:cookie(owner)}});check('owner AI intake',ai,200);const view=JSON.parse(ai.text);assert.equal(typeof view.readOnly,'boolean');assert.equal(html.text.includes('Read-only migration checkpoint'),view.readOnly);assert.ok(view.intake.length>0);assert.ok(view.intake.every(document=>document.source_id.startsWith('ai-')))
 for(const [name,token]of [['other signed account',other],['previous provider session',legacy],['expired session',expired],['forged session','forged']])check(name,await request('/api/observatory/state',{headers:{Cookie:cookie(token)}}),401)
 const library=await request('/observatory/library',{headers:{Cookie:cookie(owner)}})
 check('owner research library',library,200)
@@ -52,11 +52,11 @@ check('leave visitor preview',leave,303)
 assert.match(leave.headers.get('set-cookie'),/Max-Age=0/i)
 const data=JSON.stringify({action:'save_read_state',args:{eventId:'synthetic-fixture-never-written',read:true}})
 check('authenticated cross-origin POST',await request('/api/observatory/action',{method:'POST',headers:{Cookie:cookie(owner),Origin:'https://untrusted.example','Content-Type':'application/json'},body:data}),403)
-check('read-only authenticated mutation',await request('/api/observatory/action',{method:'POST',headers:{Cookie:cookie(owner),Origin:origin.origin,'Content-Type':'application/json'},body:data}),409)
+if(view.readOnly)check('read-only authenticated mutation',await request('/api/observatory/action',{method:'POST',headers:{Cookie:cookie(owner),Origin:origin.origin,'Content-Type':'application/json'},body:data}),409)
 phase='Google authorization redirect'
 const csrf=await request('/api/auth/csrf'),csrfBody=JSON.parse(csrf.text),csrfCookies=csrf.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ')
 assert.ok(csrfBody.csrfToken&&csrfCookies)
 const redirect=await request('/api/auth/signin/google',{method:'POST',headers:{Cookie:csrfCookies,Origin:origin.origin,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrfToken:csrfBody.csrfToken,callbackUrl:origin.origin+'/observatory'}).toString()})
 assert.equal(redirect.status,302);const authorization=new URL(redirect.headers.get('location'));assert.equal(authorization.hostname,'accounts.google.com');assert.equal(authorization.searchParams.get('redirect_uri'),origin.origin+'/api/auth/callback/google');assert.deepEqual(new Set(authorization.searchParams.get('scope').split(/[ ,]+/)),new Set(['openid','email']));assert.ok(authorization.searchParams.get('state'));assert.ok(authorization.searchParams.get('code_challenge'));checks.push({name:'Google authorization redirect, PKCE, state and scopes',status:302,passed:true})
-const receipt={completedAt:new Date().toISOString(),origin:origin.origin,checks,companies:research.companies.length,fundingEvents:research.fundingEvents.length,aiIntakeVisible:view.intake.length,readOnly:true,browserOAuthCompleted:false,note:'Signed test sessions exercise the server. Browser consent is checked separately.'}
+const receipt={completedAt:new Date().toISOString(),origin:origin.origin,checks,companies:research.companies.length,fundingEvents:research.fundingEvents.length,aiIntakeVisible:view.intake.length,readOnly:view.readOnly,browserOAuthCompleted:false,note:'Signed test sessions exercise the server. Browser consent is checked separately.'}
 await writeFile(config.receipt,JSON.stringify(receipt,null,2));console.log(JSON.stringify({passed:true,checks:checks.length,receipt:config.receipt,browserOAuthCompleted:false}))

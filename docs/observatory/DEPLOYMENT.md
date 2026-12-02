@@ -29,7 +29,7 @@ The backend repository owns complete migration, reconciliation, encrypted backup
 1. Inspect the protected preview and verify owner access with isolated staging data.
 2. Complete full source export/import reconciliation and restore the independent encrypted backup into fresh storage.
 3. Verify the local model worker against independently reviewed groups. Model proposals remain unaccepted until reviewed; record any missing benchmark evidence.
-4. Freeze the old writer, reconcile the final delta, then transfer the single 08:00 UTC responsibility. Keep the source private and readable for rollback.
+4. Keep automatic collection paused on the original site and the destination. Reconcile the final data and evidence files against the source before retiring it. The separate encrypted backup schedule continues to protect the destination.
 5. Publish the verified branch and check the canonical site, including existing public and Rift routes. Record deployment, migration and model-validation results separately.
 
 A production UI deployment does not itself establish that migration or scheduler cutover is complete. Pending model batches and failed collection must remain visible. Personal fit stays unassessed when profile evidence is incomplete.

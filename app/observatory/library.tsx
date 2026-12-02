@@ -88,7 +88,7 @@ export default async function Library({ query }: { query: Query }) {
       <button type="submit" className="observatory-button">Search</button>
     </form>
     {record && <><Link href={libraryUrl(group, q, page)}>Back to document list</Link><DocumentDetails id={record}/></>}
-    {!record && <><p>{total ? `${(page-1)*pageSize+1}–${Math.min(page*pageSize,total)} of ${total}` : 'No matching records'}</p>
+    {!record && <><p>{rows.length ? `${(page-1)*pageSize+1}–${Math.min(page*pageSize,total)} of ${total}` : total ? 'No records on this page' : 'No matching records'}</p>
       {rows.map((row, i) => {
         const title = String(row.title || row.name || row.companyName || row.ideaId || row.startedAt || (group === 'profile' ? 'Owner preferences' : row.id))
         const summary = row.summary || row.thesis || row.amount || row.status
