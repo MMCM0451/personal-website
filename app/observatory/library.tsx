@@ -7,6 +7,10 @@ const sections = {
   documents: 'Documents', runs: 'Collection history', profile: 'Research profile',
 }
 type Group = keyof typeof sections
+const recordKinds: Record<Exclude<Group, 'documents'>, string> = {
+  companies: 'company', fundingEvents: 'funding-event', ideas: 'idea', patternReports: 'pattern-report',
+  briefs: 'brief', decisions: 'decision', runs: 'run', profile: 'profile',
+}
 type Value = string | number | boolean | null | Value[] | { [key: string]: Value }
 type Row = { [key: string]: Value }
 type Query = Record<string, string | string[] | undefined>
@@ -39,13 +43,16 @@ function libraryUrl(group: Group, q = '', page = 1, record?: string) {
 
 async function getRows(group: Group, q: string, page: number) {
   const offset = (page - 1) * pageSize
-  if (group === 'documents') {
-    const params = new URLSearchParams({ kind: 'document', q, offset: String(offset), limit: String(pageSize) })
-    const response = await backendFetch('/v1/records?' + params)
-    if (!response.ok) throw new Error('Documents unavailable')
-    const result: { total: number; records: Row[] } = await response.json()
+  const params = new URLSearchParams({
+    kind: group === 'documents' ? 'document' : recordKinds[group], q, offset: String(offset), limit: String(pageSize),
+  })
+  const records = await backendFetch((group === 'documents' ? '/v1/records?' : '/v1/library?') + params)
+  if (records.ok) {
+    const result: { total: number; records: Row[] } = await records.json()
     return { total: result.total, rows: result.records }
   }
+  // The read-only October deployment predates the paginated library endpoint.
+  if (group === 'documents' || records.status !== 404) throw new Error('Library unavailable')
   const response = await backendFetch('/v1/state')
   if (!response.ok) throw new Error('Library unavailable')
   const state = await response.json()
